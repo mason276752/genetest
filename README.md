@@ -31,7 +31,7 @@ https://mason276752.github.io/genetest/
 
 ## 計分
 
-每題的四個選項各給一種能量一票，25 題共 25 票，一票 4%。題目、選項和對應的能量照「天賦測驗對照表.xlsx」，在 [`src/data/questions.js`](src/data/questions.js)；問「最不……」的題目，表格已經把票給了相對的能量。
+每題的四個選項各給一種能量一票，25 題共 25 票，一票 4%。題目、選項和對應的能量出自「天賦測驗對照表.xlsx」，文字改寫成一般好懂的中文（意思和對應的能量不變），在 [`src/data/questions.js`](src/data/questions.js)；問「最不……」的題目，表格已經把票給了相對的能量。
 
 判定規則照對照表（[`src/score.js`](src/score.js)）：
 
