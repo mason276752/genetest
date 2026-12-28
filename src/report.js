@@ -17,6 +17,15 @@ export const SENT = `${QUIZ}:sent`
 
 export const NICKNAME_MAX = 30
 
+// 完整版報告看不看得到。沒開送出功能時一律看得到（和原本一樣）；開了的話，別人分享的結果只看得到基礎報告，
+// 自己的結果要這一份答案送出成功過（code 和 <quiz>:sent 一樣）才看得到。答案改了就要再送一次。
+// 這只是在瀏覽器裡擋：內容都在公開的原始碼和打包好的 JS 裡，不是真的保密。
+export function isUnlocked({ enabled, shared, sent, code }) {
+  if (!enabled) return true
+  if (shared) return false
+  return typeof code === 'string' && code !== '' && sent === code
+}
+
 export const endpoint = (base) => `${base.trim().replace(/\/+$/, '')}/v1/reports/${QUIZ}`
 
 // 送出的 result：四種能量各得幾票（tally() 的票數，不是百分比，加起來 25），和天賦類型（WHEEL 的 id）。
@@ -108,7 +117,8 @@ export async function sendReport(body, { url = endpoint(BASE), fetch: request = 
   } catch {
     // 不是 JSON
   }
-  if (res.ok && data?.ok === true) return { ok: true }
+  // 只有照約定回 202 {"ok":true} 才算成功（才會解鎖完整版報告）。
+  if (res.status === 202 && data?.ok === true) return { ok: true }
 
   const seconds = Number.parseInt(res.headers?.get('Retry-After') ?? '', 10)
   return {

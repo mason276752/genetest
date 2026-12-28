@@ -1,12 +1,12 @@
 <script setup>
-// 結果頁選填的「把結果送給作者」。App.vue 只在 VITE_REPORT_API 有設定、看的是自己的結果時才放這個元件。
+// 結果頁的「🔒 完整版報告」：送出暱稱、Email 和結果，送出成功就解鎖完整版報告。
+// App.vue 只在 VITE_REPORT_API 有設定、看的是自己的結果時才放這個元件；解鎖了沒由 App.vue 決定（isUnlocked()）。
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import {
   NICKNAME_MAX,
   TURNSTILE_KEY,
   buildBody,
   loadContact,
-  loadSent,
   loadTurnstile,
   messageFor,
   saveSent,
@@ -19,7 +19,13 @@ const props = defineProps({
   code: { type: String, required: true },
   // buildResult() 的結果
   result: { type: Object, required: true },
+  // 完整版報告多了哪些，列在表單上面
+  items: { type: Array, required: true },
+  // 這份答案已經送出成功過，完整版報告解鎖了
+  unlocked: { type: Boolean, default: false },
 })
+// 送出成功，參數是送出的答案
+const emit = defineEmits(['sent'])
 
 // 上次送出時填的（兩個測驗共用），自動帶入；同意每次都要重新勾。
 const contact = loadContact()
@@ -29,10 +35,9 @@ const consent = ref(false)
 const website = ref('')
 const token = ref('')
 
-// 這份答案送過了就顯示「已送出」；按「再送一次」才再出現表單。
-const sentCode = ref(loadSent())
+// 解鎖了就只剩一行「已解鎖」；按「再送一次」才再出現表單。
 const again = ref(false)
-const sent = computed(() => sentCode.value === props.code && !again.value)
+const done = computed(() => props.unlocked && !again.value)
 
 const sending = ref(false)
 const failure = ref(null)
@@ -72,7 +77,7 @@ function resetWidget() {
   token.value = ''
 }
 
-// 表單出現時放上驗證，表單收起來（已送出）時拿掉。
+// 表單出現時放上驗證，表單收起來（已解鎖）時拿掉。
 watch(
   box,
   async (el) => {
@@ -125,88 +130,93 @@ async function submit() {
   nickname.value = body.nickname
   email.value = body.email
   consent.value = false
-  sentCode.value = body.answers
   again.value = false
+  emit('sent', body.answers)
 }
 </script>
 
 <template>
-  <section class="report panel" aria-labelledby="report-title">
-    <template v-if="sent">
-      <h2 id="report-title">✓ 已送出</h2>
-      <p class="report-text">
-        這次的結果已經送給網站作者保存，謝謝你！<button type="button" class="link again" @click="again = true">再送一次</button>
-      </p>
-    </template>
+  <section v-if="done" class="report panel compact">
+    <p class="report-line">
+      <strong>✓ 已解鎖完整版報告</strong><button type="button" class="link again" @click="again = true">再送一次</button>
+    </p>
+  </section>
 
+  <section v-else class="report panel" aria-labelledby="report-title">
+    <!-- 已經解鎖、按了「再送一次」：不用再講解鎖 -->
+    <h2 v-if="unlocked" id="report-title">再送一次</h2>
     <template v-else>
-      <h2 id="report-title">把結果送給作者（選填）</h2>
-      <p class="report-text">
-        填好暱稱和 Email、按「送出」，會把暱稱、Email 和這次的結果（每題選的答案和四種能量的票數）送給網站作者保存，不會公開。不送出的話，答案只留在你的瀏覽器裡。
-      </p>
+      <h2 id="report-title">🔒 完整版報告</h2>
+      <p class="report-lead">填寫暱稱和 Email 送出後，就能看到完整版報告：</p>
+      <ul class="report-items">
+        <li v-for="item in items" :key="item">{{ item }}</li>
+      </ul>
+    </template>
+    <p class="report-text">暱稱、Email 和這次的結果（每題選的答案和四種能量的票數）會送給網站作者保存，不會公開。</p>
 
-      <form class="report-form" novalidate @submit.prevent="submit()">
-        <div class="fields">
-          <label class="field">
-            <span>暱稱</span>
-            <input
-              ref="nicknameEl"
-              v-model="nickname"
-              type="text"
-              name="nickname"
-              autocomplete="nickname"
-              :maxlength="NICKNAME_MAX"
-              :placeholder="`${NICKNAME_MAX} 個字以內`"
-              required
-              :aria-invalid="bad === 'nickname'"
-              aria-describedby="report-msg"
-            >
-          </label>
-          <label class="field">
-            <span>Email</span>
-            <input
-              ref="emailEl"
-              v-model="email"
-              type="email"
-              name="email"
-              autocomplete="email"
-              inputmode="email"
-              autocapitalize="off"
-              spellcheck="false"
-              maxlength="254"
-              placeholder="name@example.com"
-              required
-              :aria-invalid="bad === 'email'"
-              aria-describedby="report-msg"
-            >
-          </label>
-        </div>
-
-        <label class="check">
+    <form class="report-form" novalidate @submit.prevent="submit()">
+      <div class="fields">
+        <label class="field">
+          <span>暱稱</span>
           <input
-            ref="consentEl"
-            v-model="consent"
-            type="checkbox"
-            name="consent"
+            ref="nicknameEl"
+            v-model="nickname"
+            type="text"
+            name="nickname"
+            autocomplete="nickname"
+            :maxlength="NICKNAME_MAX"
+            :placeholder="`${NICKNAME_MAX} 個字以內`"
             required
-            :aria-invalid="bad === 'consent'"
+            :aria-invalid="bad === 'nickname'"
             aria-describedby="report-msg"
           >
-          <span>我同意把暱稱、Email 和這次的結果送給網站作者保存</span>
         </label>
+        <label class="field">
+          <span>Email</span>
+          <input
+            ref="emailEl"
+            v-model="email"
+            type="email"
+            name="email"
+            autocomplete="email"
+            inputmode="email"
+            autocapitalize="off"
+            spellcheck="false"
+            maxlength="254"
+            placeholder="name@example.com"
+            required
+            :aria-invalid="bad === 'email'"
+            aria-describedby="report-msg"
+          >
+        </label>
+      </div>
 
-        <!-- 給機器人填的陷阱欄位：人看不到也按不到，有填的就是機器人。 -->
-        <div class="hp" aria-hidden="true">
-          <label>網站（請留空）<input v-model="website" type="text" name="website" tabindex="-1" autocomplete="off"></label>
-        </div>
+      <label class="check">
+        <input
+          ref="consentEl"
+          v-model="consent"
+          type="checkbox"
+          name="consent"
+          required
+          :aria-invalid="bad === 'consent'"
+          aria-describedby="report-msg"
+        >
+        <span>我同意把暱稱、Email 和這次的結果送給網站作者保存</span>
+      </label>
 
-        <div v-if="TURNSTILE_KEY" ref="box" class="turnstile"></div>
+      <!-- 給機器人填的陷阱欄位：人看不到也按不到，有填的就是機器人。 -->
+      <div class="hp" aria-hidden="true">
+        <label>網站（請留空）<input v-model="website" type="text" name="website" tabindex="-1" autocomplete="off"></label>
+      </div>
 
-        <div class="send">
-          <button class="btn primary" type="submit" :disabled="sending">{{ sending ? '送出中…' : '送出' }}</button>
-          <p id="report-msg" class="report-msg" role="alert">{{ message }}</p>
-        </div>
-      </form>
-    </template>
+      <div v-if="TURNSTILE_KEY" ref="box" class="turnstile"></div>
+
+      <div class="send">
+        <button class="btn primary" type="submit" :disabled="sending">
+          {{ sending ? '送出中…' : unlocked ? '送出' : '送出，看完整版報告' }}
+        </button>
+        <p id="report-msg" class="report-msg" role="alert">{{ message }}</p>
+      </div>
+    </form>
   </section>
 </template>

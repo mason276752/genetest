@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { questions } from './data/questions.js'
 import { WHEEL } from './data/profiles.js'
 import { classify, percentages, tally } from './score.js'
-import { MESSAGES, QUIZ, buildBody, buildResult, endpoint, messageFor, sendReport, validate } from './report.js'
+import { MESSAGES, QUIZ, buildBody, buildResult, endpoint, isUnlocked, messageFor, sendReport, validate } from './report.js'
 
 const form = (more = {}) => ({ nickname: '小明', email: 'me@example.com', consent: true, website: '', turnstile: '', ...more })
 const votesOf = (code) => tally(questions, [...code].map((c) => Number(c) - 1))
@@ -58,6 +58,34 @@ describe('送出的內容', () => {
   it('consent 只有勾了才是 true', () => {
     expect(buildBody(form({ consent: false }), code, resultOf(code)).consent).toBe(false)
     expect(buildBody(form({ consent: 'on' }), code, resultOf(code)).consent).toBe(false)
+  })
+})
+
+describe('完整版報告解鎖了沒', () => {
+  const code = '1234123412341234123412341'
+
+  it('沒開送出功能：一律是完整版，別人分享的也是', () => {
+    expect(isUnlocked({ enabled: false, shared: false, sent: null, code })).toBe(true)
+    expect(isUnlocked({ enabled: false, shared: true, sent: null, code })).toBe(true)
+  })
+
+  it('自己的結果：這一份答案送出成功過才解鎖', () => {
+    expect(isUnlocked({ enabled: true, shared: false, sent: code, code })).toBe(true)
+    expect(isUnlocked({ enabled: true, shared: false, sent: null, code })).toBe(false)
+  })
+
+  it('答案改了（送過的是另一份）：要再送一次', () => {
+    expect(isUnlocked({ enabled: true, shared: false, sent: '2234123412341234123412341', code })).toBe(false)
+  })
+
+  it('別人分享的結果：只有基礎報告，就算答案和自己送過的一樣', () => {
+    expect(isUnlocked({ enabled: true, shared: true, sent: code, code })).toBe(false)
+    expect(isUnlocked({ enabled: true, shared: true, sent: null, code })).toBe(false)
+  })
+
+  it('沒有答案時不會因為兩邊都是空的就解鎖', () => {
+    expect(isUnlocked({ enabled: true, shared: false, sent: '', code: '' })).toBe(false)
+    expect(isUnlocked({ enabled: true, shared: false, sent: undefined, code: undefined })).toBe(false)
   })
 })
 
@@ -169,6 +197,12 @@ describe('送出', () => {
     expect((await sendReport({}, { url, fetch: reply(503, '<html>') })).error).toBe('busy')
     expect(await sendReport({}, { url, fetch: reply(502, '<html>') })).toEqual({ ok: false, error: 'unknown', status: 502, retryAfter: null })
     expect((await sendReport({}, { url, fetch: reply(202, '') })).ok).toBe(false)
+  })
+
+  it('只有 202 {"ok":true} 算成功：200、ok:false 都不算', async () => {
+    expect(await sendReport({}, { url, fetch: reply(202, { ok: true }) })).toEqual({ ok: true })
+    expect((await sendReport({}, { url, fetch: reply(200, { ok: true }) })).ok).toBe(false)
+    expect((await sendReport({}, { url, fetch: reply(202, { ok: false, error: 'busy' }) })).error).toBe('busy')
   })
 
   it('連不上、等太久', async () => {

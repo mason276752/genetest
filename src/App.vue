@@ -1,10 +1,10 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { questions } from './data/questions.js'
 import { ENERGY, WHEEL } from './data/profiles.js'
 import { ENERGIES, classify, percentages, tally } from './score.js'
 import { explain } from './explain.js'
-import { buildResult, enabled as reportEnabled } from './report.js'
+import { buildResult, isUnlocked, loadSent, enabled as reportEnabled } from './report.js'
 import Wheel from './components/Wheel.vue'
 import ReportForm from './components/ReportForm.vue'
 
@@ -133,8 +133,34 @@ const verdict = computed(() => classify(pct.value))
 const profile = computed(() => WHEEL[verdict.value.position])
 const reason = computed(() => explain(verdict.value, pct.value))
 const ranked = computed(() => [...ENERGIES].sort((x, y) => votes.value[y] - votes.value[x]))
-// 選填送給作者的結果（VITE_REPORT_API 有設定才用得到）：票數，不是百分比。
+
+// ---------- 完整版報告（VITE_REPORT_API 有設定才有這一關） ----------
+// 基礎報告：天賦類型、說明、那一圈、四種能量和怎麼判定的。完整版再加上強項、要注意、建議，和下面八種類型的完整說明。
+// 自己的結果要這一份答案送出成功過才解鎖；別人分享的只看得到基礎報告。沒開送出功能時一律是完整版。
+// 送給作者的結果是票數，不是百分比。
 const reportResult = computed(() => buildResult(votes.value, verdict.value))
+const sentCode = ref(loadSent())
+const unlocked = computed(() =>
+  isUnlocked({ enabled: reportEnabled, shared: viewingShared.value, sent: sentCode.value, code: toCode(answers.value) }),
+)
+const fullItems = ['你的強項', '要注意的地方', '給你的建議', '八種天賦類型的完整說明']
+
+// 送出成功：馬上解鎖，捲到剛出現的強項、要注意、建議。
+const fullEl = ref(null)
+function onSent(code) {
+  const was = unlocked.value
+  sentCode.value = code
+  if (was) return
+  nextTick(() => {
+    const el = fullEl.value
+    if (!el) return
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+    el.scrollIntoView({ behavior: still ? 'auto' : 'smooth', block: 'start' })
+    // 鍵盤和螢幕閱讀器的焦點也跟過去（送出按鈕已經不見了）。
+    el.setAttribute('tabindex', '-1')
+    el.focus({ preventScroll: true })
+  })
+}
 
 const toast = ref('')
 let toastTimer = 0
@@ -222,7 +248,7 @@ function retake() {
           <button class="btn big" @click="start({ fresh: true })">從頭開始</button>
         </template>
       </div>
-      <p class="note">憑第一直覺選就好，沒有對錯。<template v-if="reportEnabled">答案在你的瀏覽器裡計算，不用填資料就能看結果；暱稱和 Email 只有在你到結果頁自己選擇送出時，才會連同結果一起送出。</template><template v-else>答案只在你的瀏覽器裡計算，不會上傳。</template></p>
+      <p class="note">憑第一直覺選就好，沒有對錯。<template v-if="reportEnabled">答案在你的瀏覽器裡計算，不用填資料就能看基礎報告；想看完整版報告，再到結果頁填暱稱和 Email 送出。</template><template v-else>答案只在你的瀏覽器裡計算，不會上傳。</template></p>
     </main>
 
     <!-- ---------- 作答 ---------- -->
@@ -295,7 +321,7 @@ function retake() {
           </details>
         </div>
 
-        <div class="panel block">
+        <div v-if="unlocked" ref="fullEl" class="panel block">
           <h2>強項</h2>
           <ul class="list">
             <li v-for="s in profile.strengths" :key="s">{{ s }}</li>
@@ -311,7 +337,17 @@ function retake() {
         </div>
       </section>
 
-      <ReportForm v-if="reportEnabled && !viewingShared" :code="toCode(answers)" :result="reportResult" />
+      <ReportForm
+        v-if="reportEnabled && !viewingShared"
+        :code="toCode(answers)"
+        :result="reportResult"
+        :items="fullItems"
+        :unlocked="unlocked"
+        @sent="onSent"
+      />
+      <section v-else-if="reportEnabled" class="report panel compact">
+        <p class="report-line">🔒 完整版報告只有做測驗的本人看得到。<button class="link" @click="home()">我也來測 →</button></p>
+      </section>
 
       <div class="actions">
         <button v-if="!viewingShared" class="btn primary" @click="share()">分享結果</button>
@@ -323,18 +359,30 @@ function retake() {
         <h2>八種天賦類型</h2>
         <p class="lead">每個人身上四種能量都有，只是比例不同。看看其他類型，也能知道該找哪種夥伴互補。</p>
         <div class="types">
-          <details v-for="(p, i) in WHEEL" :key="p.id" class="type panel" :class="{ mine: i === verdict.position }">
-            <summary>
-              <span class="tname">{{ p.name }} <small>{{ p.en }}</small></span>
-              <span class="tcombo">
-                <span v-for="(e, k) in p.energies" :key="e" class="etext" :style="{ color: ENERGY[e].color }">{{ k ? ' × ' : '' }}{{ ENERGY[e].name }}</span>
-              </span>
-              <span class="ttag">{{ p.tagline }}</span>
-            </summary>
-            <p>{{ p.text }}</p>
-            <p><strong>強項：</strong>{{ p.strengths.join('、') }}</p>
-            <p><strong>要注意：</strong>{{ p.watch.join('、') }}</p>
-          </details>
+          <template v-for="(p, i) in WHEEL" :key="p.id">
+            <details v-if="unlocked" class="type panel" :class="{ mine: i === verdict.position }">
+              <summary>
+                <span class="tname">{{ p.name }} <small>{{ p.en }}</small></span>
+                <span class="tcombo">
+                  <span v-for="(e, k) in p.energies" :key="e" class="etext" :style="{ color: ENERGY[e].color }">{{ k ? ' × ' : '' }}{{ ENERGY[e].name }}</span>
+                </span>
+                <span class="ttag">{{ p.tagline }}</span>
+              </summary>
+              <p>{{ p.text }}</p>
+              <p><strong>強項：</strong>{{ p.strengths.join('、') }}</p>
+              <p><strong>要注意：</strong>{{ p.watch.join('、') }}</p>
+            </details>
+            <!-- 還沒解鎖：只有一行摘要，不能點開 -->
+            <div v-else class="type panel" :class="{ mine: i === verdict.position }">
+              <div class="tsum">
+                <span class="tname">{{ p.name }} <small>{{ p.en }}</small></span>
+                <span class="tcombo">
+                  <span v-for="(e, k) in p.energies" :key="e" class="etext" :style="{ color: ENERGY[e].color }">{{ k ? ' × ' : '' }}{{ ENERGY[e].name }}</span>
+                </span>
+                <span class="ttag">{{ p.tagline }}</span>
+              </div>
+            </div>
+          </template>
         </div>
       </section>
     </main>

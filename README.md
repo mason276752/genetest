@@ -6,9 +6,9 @@ https://mason276752.github.io/genetest/
 
 - 一題一頁，選完自動換下一題；可以回上一題改答案，鍵盤按 1–4 也能作答
 - 作答進度存在瀏覽器裡，關掉再打開可以接著答
-- 結果有四種能量的比例、在八種類型那一圈上的位置、強項、要注意的地方和建議，以及「怎麼判定的」
+- 結果有四種能量的比例、在八種類型那一圈上的位置、強項、要注意的地方和建議，以及「怎麼判定的」（有設定送出結果時，強項、要注意、建議是完整版報告，見下面）
 - 結果的網址可以分享：別人打開看到的是你的結果，不會蓋掉他自己的作答
-- 答案只在瀏覽器裡計算，不用註冊，也不會上傳；有設定收結果的後端時，結果頁會多一個選填的表單，自己按「送出」才會把暱稱、Email 和結果送給作者（見下面的「送出結果（選填）」）
+- 答案只在瀏覽器裡計算，不用註冊，也不會上傳；有設定收結果的後端時，不填資料看得到基礎報告，想看完整版報告要在結果頁自己按「送出」，才會把暱稱、Email 和結果送給作者（見下面的「基礎報告和完整版報告、送出結果」）
 
 架構是 Roger Hamilton 的財富原動力（Wealth Dynamics）四種能量、八種類型；這是簡易版，不是官方測驗。
 
@@ -52,9 +52,20 @@ https://mason276752.github.io/genetest/
 
 對照表上的例子都寫成測試（[`src/score.test.js`](src/score.test.js)），另外把 25 票所有可能的分法都跑一次，確認每一種都有結果、八種類型都會出現。
 
-## 送出結果（選填）
+## 基礎報告和完整版報告、送出結果
 
-建置時有設定 `VITE_REPORT_API`，結果頁（自己的結果，不是別人分享的）才會在按鈕上方多一個表單（[`src/components/ReportForm.vue`](src/components/ReportForm.vue)）：填暱稱、Email，勾選同意後按「送出」，暱稱、Email 和這次的結果會送給作者保存，不會公開。沒設定的話沒有表單，也不連到任何地方，和純前端的版本一樣。
+建置時有設定 `VITE_REPORT_API`，結果頁才會分成兩層：
+
+| | 內容 |
+| --- | --- |
+| 基礎報告（一律看得到） | 天賦類型（名稱、能量組合、一句話、描述）、八種類型那一圈、四種能量的比例和「怎麼判定的」 |
+| 完整版報告 | 強項、要注意、建議那一格；下面「八種天賦類型」每一種的完整說明（還沒解鎖時只有名稱、能量和一句話，不能點開） |
+
+- 自己的結果：基礎報告後面是「🔒 完整版報告」（[`src/components/ReportForm.vue`](src/components/ReportForm.vue)），填暱稱、Email，勾選同意後按「送出，看完整版報告」，暱稱、Email 和這次的結果會送給作者保存，不會公開。後端回 202 `{"ok":true}` 才解鎖，失敗不會解鎖；解鎖後馬上顯示、捲到剛出現的內容，那一格縮成一行「✓ 已解鎖完整版報告」
+- 解鎖看的是答案：這一份答案（分享網址的 `?a=`）和送出成功時存的 `genetest:sent` 一樣才解鎖（`isUnlocked()`，在 [`src/report.js`](src/report.js)）。重新整理還是解鎖；按「檢查我的答案」或重測，改了答案就要再送一次，暱稱和 Email 會自動帶入
+- 別人分享的結果：只有基礎報告，也沒有表單，只寫完整版報告只有做測驗的本人看得到
+- 沒設定 `VITE_REPORT_API`（目前正式網站就是這樣）：沒有這一關，也沒有表單、不連到任何地方，一律是完整版報告，和純前端的版本一樣
+- 這只是在瀏覽器裡擋：完整版的文字都在公開的原始碼和打包好的 JS 裡，懂得看原始碼的人一樣看得到。還沒解鎖時只是不放進畫面（DOM）裡
 
 | 環境變數 | 說明 |
 | --- | --- |
@@ -84,7 +95,7 @@ GitHub Actions 建置時讀 repo 的 Variables `REPORT_API`、`TURNSTILE_SITE_KE
 - `answers` 和分享網址的 `?a=` 一樣；`result.votes` 是 `tally()` 的票數（加起來 25，不是百分比），`profile` 是天賦類型在 `WHEEL` 裡的 `id`
 - `website` 是給機器人填的陷阱欄位，畫面上看不到，一律送出
 - 成功回 202 `{"ok":true}`；失敗回 `{"ok":false,"error":"…"}`，每個錯誤代碼對應的中文訊息在 [`src/report.js`](src/report.js)。429 可以帶 `Retry-After`（秒），跨網域要讀得到這個 header，後端要加 `Access-Control-Expose-Headers: Retry-After`
-- 送出成功後，暱稱和 Email 存在 localStorage 的 `quiz:contact`（和[動物性格測驗](https://mason276752.github.io/disctest/)共用，另一個測驗會自動帶入），送出的答案存在 `genetest:sent`；同一份答案再看結果時顯示「已送出」，重測後答案不一樣，表單就會再出現
+- 送出成功後，暱稱和 Email 存在 localStorage 的 `quiz:contact`（和[動物性格測驗](https://mason276752.github.io/disctest/)共用，另一個測驗會自動帶入），送出的答案存在 `genetest:sent`，就是上面解鎖用的
 
 ## 開發
 
@@ -112,10 +123,10 @@ src/
 ├── score.js            # 計票和判定規則
 ├── score.test.js
 ├── explain.js          # 結果頁的「怎麼判定的」
-├── report.js           # 選填的「把結果送給作者」：送出的內容、檢查、錯誤訊息
+├── report.js           # 送出結果、解鎖完整版報告：送出的內容、檢查、錯誤訊息、isUnlocked()
 ├── report.test.js
 ├── components/Wheel.vue  # 八種類型的那一圈
-├── components/ReportForm.vue  # 結果頁的送出表單
+├── components/ReportForm.vue  # 結果頁的「🔒 完整版報告」和送出表單
 ├── App.vue             # 開始、作答、結果三個畫面
 └── style.css
 ```
