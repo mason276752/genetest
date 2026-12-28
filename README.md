@@ -8,7 +8,7 @@ https://mason276752.github.io/genetest/
 - 作答進度存在瀏覽器裡，關掉再打開可以接著答
 - 結果有四種能量的比例、在八種類型那一圈上的位置、強項、要注意的地方和建議，以及「怎麼判定的」
 - 結果的網址可以分享：別人打開看到的是你的結果，不會蓋掉他自己的作答
-- 純前端，答案只在瀏覽器裡計算，不會上傳
+- 答案只在瀏覽器裡計算，不用註冊，也不會上傳；有設定收結果的後端時，結果頁會多一個選填的表單，自己按「送出」才會把暱稱、Email 和結果送給作者（見下面的「送出結果（選填）」）
 
 架構是 Roger Hamilton 的財富原動力（Wealth Dynamics）四種能量、八種類型；這是簡易版，不是官方測驗。
 
@@ -52,13 +52,53 @@ https://mason276752.github.io/genetest/
 
 對照表上的例子都寫成測試（[`src/score.test.js`](src/score.test.js)），另外把 25 票所有可能的分法都跑一次，確認每一種都有結果、八種類型都會出現。
 
+## 送出結果（選填）
+
+建置時有設定 `VITE_REPORT_API`，結果頁（自己的結果，不是別人分享的）才會在按鈕上方多一個表單（[`src/components/ReportForm.vue`](src/components/ReportForm.vue)）：填暱稱、Email，勾選同意後按「送出」，暱稱、Email 和這次的結果會送給作者保存，不會公開。沒設定的話沒有表單，也不連到任何地方，和純前端的版本一樣。
+
+| 環境變數 | 說明 |
+| --- | --- |
+| `VITE_REPORT_API` | 收結果的後端網址，例如 `https://report.example.workers.dev`（結尾的 `/` 會去掉）。沒設定或是空字串就不顯示表單 |
+| `VITE_TURNSTILE_SITE_KEY` | 選填。Cloudflare Turnstile 的 site key，有設定才載入 Turnstile、在表單裡放驗證 |
+
+GitHub Actions 建置時讀 repo 的 Variables `REPORT_API`、`TURNSTILE_SITE_KEY`（Settings → Secrets and variables → Actions → Variables）；沒設定就是空字串，表單不會出現。
+
+送出的格式是 `POST {VITE_REPORT_API}/v1/reports/genetest`，`Content-Type: application/json`：
+
+```json
+{
+  "nickname": "小明",
+  "email": "me@example.com",
+  "consent": true,
+  "answers": "1234123412341234123412341",
+  "result": {
+    "votes": { "dynamo": 5, "blaze": 7, "tempo": 8, "steel": 5 },
+    "profile": "dealmaker"
+  },
+  "website": "",
+  "turnstile": "有設定 Turnstile 才有"
+}
+```
+
+- `nickname`、`email` 去掉前後空白；送出前瀏覽器會先檢查暱稱 1–30 個字、Email 的格式、有沒有勾同意
+- `answers` 和分享網址的 `?a=` 一樣；`result.votes` 是 `tally()` 的票數（加起來 25，不是百分比），`profile` 是天賦類型在 `WHEEL` 裡的 `id`
+- `website` 是給機器人填的陷阱欄位，畫面上看不到，一律送出
+- 成功回 202 `{"ok":true}`；失敗回 `{"ok":false,"error":"…"}`，每個錯誤代碼對應的中文訊息在 [`src/report.js`](src/report.js)。429 可以帶 `Retry-After`（秒），跨網域要讀得到這個 header，後端要加 `Access-Control-Expose-Headers: Retry-After`
+- 送出成功後，暱稱和 Email 存在 localStorage 的 `quiz:contact`（和[動物性格測驗](https://mason276752.github.io/disctest/)共用，另一個測驗會自動帶入），送出的答案存在 `genetest:sent`；同一份答案再看結果時顯示「已送出」，重測後答案不一樣，表單就會再出現
+
 ## 開發
 
 ```sh
 npm install
 npm run dev      # http://localhost:5173/genetest/
-npm test         # 計分規則的測試
+npm test         # 計分規則和送出內容的測試
 npm run build    # 輸出到 dist/
+```
+
+建置或開發時要出現送出表單，設定環境變數（或寫在 `.env.local`，不會進 git）：
+
+```sh
+VITE_REPORT_API=http://localhost:8787 npm run dev
 ```
 
 推到 `main` 後，GitHub Actions（`.github/workflows/deploy.yml`）會跑測試、建置並發布到 GitHub Pages（Settings → Pages → Source：GitHub Actions）。repo 是私人的時候只跑測試和建置，不發布。
@@ -72,7 +112,10 @@ src/
 ├── score.js            # 計票和判定規則
 ├── score.test.js
 ├── explain.js          # 結果頁的「怎麼判定的」
+├── report.js           # 選填的「把結果送給作者」：送出的內容、檢查、錯誤訊息
+├── report.test.js
 ├── components/Wheel.vue  # 八種類型的那一圈
+├── components/ReportForm.vue  # 結果頁的送出表單
 ├── App.vue             # 開始、作答、結果三個畫面
 └── style.css
 ```

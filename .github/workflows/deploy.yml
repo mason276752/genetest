@@ -29,7 +29,12 @@ jobs:
 
       - run: npm test
 
+      # 結果頁選填的「把結果送給作者」：repo 的 Variables（Settings → Secrets and variables → Actions）
+      # 有設 REPORT_API 才會出現表單；沒設的話是空字串，表單不會出現。TURNSTILE_SITE_KEY 也是選填。
       - run: npm run build
+        env:
+          VITE_REPORT_API: ${{ vars.REPORT_API }}
+          VITE_TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
 
       - uses: actions/upload-pages-artifact@v5
         with:

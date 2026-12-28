@@ -4,7 +4,9 @@ import { questions } from './data/questions.js'
 import { ENERGY, WHEEL } from './data/profiles.js'
 import { ENERGIES, classify, percentages, tally } from './score.js'
 import { explain } from './explain.js'
+import { buildResult, enabled as reportEnabled } from './report.js'
 import Wheel from './components/Wheel.vue'
+import ReportForm from './components/ReportForm.vue'
 
 const N = questions.length
 const STORE = 'genetest:answers'
@@ -131,6 +133,8 @@ const verdict = computed(() => classify(pct.value))
 const profile = computed(() => WHEEL[verdict.value.position])
 const reason = computed(() => explain(verdict.value, pct.value))
 const ranked = computed(() => [...ENERGIES].sort((x, y) => votes.value[y] - votes.value[x]))
+// 選填送給作者的結果（VITE_REPORT_API 有設定才用得到）：票數，不是百分比。
+const reportResult = computed(() => buildResult(votes.value, verdict.value))
 
 const toast = ref('')
 let toastTimer = 0
@@ -218,7 +222,7 @@ function retake() {
           <button class="btn big" @click="start({ fresh: true })">從頭開始</button>
         </template>
       </div>
-      <p class="note">憑第一直覺選就好，沒有對錯。答案只在你的瀏覽器裡計算，不會上傳。</p>
+      <p class="note">憑第一直覺選就好，沒有對錯。<template v-if="reportEnabled">答案在你的瀏覽器裡計算，不用填資料就能看結果；暱稱和 Email 只有在你到結果頁自己選擇送出時，才會連同結果一起送出。</template><template v-else>答案只在你的瀏覽器裡計算，不會上傳。</template></p>
     </main>
 
     <!-- ---------- 作答 ---------- -->
@@ -306,6 +310,8 @@ function retake() {
           </ul>
         </div>
       </section>
+
+      <ReportForm v-if="reportEnabled && !viewingShared" :code="toCode(answers)" :result="reportResult" />
 
       <div class="actions">
         <button v-if="!viewingShared" class="btn primary" @click="share()">分享結果</button>
